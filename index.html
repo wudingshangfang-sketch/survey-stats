@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>问卷数据统计小工具 · Survey Stats</title>
+<meta name="description" content="零依赖、纯本地的问卷 CSV 统计工具：频数、百分比、量表均值、交叉表与卡方检验。数据不上传，隐私安全。">
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --ink:#1c2430; --muted:#667085; --line:#e4e7ec;
+    --accent:#2563eb; --accent-soft:#dbeafe; --ok:#067647; --warn:#b54708;
+    --radius:14px; --shadow:0 1px 3px rgba(16,24,40,.08),0 1px 2px rgba(16,24,40,.04);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#101418; --card:#1a2027; --ink:#e8edf3; --muted:#98a2b3; --line:#2b333d;
+           --accent:#5b8cff; --accent-soft:#1d2c4d; --shadow:none; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+       background:var(--bg);color:var(--ink);line-height:1.55}
+  header{max-width:1080px;margin:0 auto;padding:28px 16px 8px}
+  h1{font-size:26px;margin:0 0 6px}
+  .sub{color:var(--muted);margin:0 0 4px}
+  .privacy{display:inline-block;background:var(--accent-soft);color:var(--accent);
+           border-radius:999px;padding:2px 12px;font-size:13px;font-weight:600}
+  main{max-width:1080px;margin:0 auto;padding:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+        box-shadow:var(--shadow);padding:18px;margin-bottom:16px}
+  h2{font-size:18px;margin:0 0 12px}
+  h3{font-size:16px;margin:0 0 8px}
+  textarea{width:100%;min-height:130px;border:1px solid var(--line);border-radius:10px;
+           padding:10px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;
+           background:var(--bg);color:var(--ink);resize:vertical}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+  button{border:1px solid var(--line);background:var(--card);color:var(--ink);
+         border-radius:10px;padding:9px 16px;font-size:14px;cursor:pointer}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.primary:hover{opacity:.92;color:#fff}
+  input[type=file]{font-size:14px;max-width:100%}
+  select{border:1px solid var(--line);border-radius:10px;padding:9px 10px;font-size:14px;
+         background:var(--card);color:var(--ink);max-width:100%}
+  .meta{color:var(--muted);font-size:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+  @media (max-width:640px){ .grid{grid-template-columns:1fr} h1{font-size:22px} }
+  .tag{display:inline-block;font-size:12px;border-radius:999px;padding:1px 9px;
+       background:var(--accent-soft);color:var(--accent);font-weight:600;vertical-align:2px}
+  .bar-row{display:grid;grid-template-columns:minmax(72px,38%) 1fr 92px;gap:8px;
+           align-items:center;margin:5px 0;font-size:13px}
+  .bar-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bar-track{background:var(--bg);border:1px solid var(--line);border-radius:6px;height:14px;overflow:hidden}
+  .bar-fill{height:100%;background:var(--accent);border-radius:6px;min-width:2px}
+  .bar-num{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+  .stats{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;margin:8px 0}
+  .stats b{font-variant-numeric:tabular-nums}
+  .table-wrap{overflow-x:auto}
+  table{border-collapse:collapse;font-size:13px;min-width:100%}
+  th,td{border:1px solid var(--line);padding:6px 10px;text-align:right;white-space:nowrap;
+        font-variant-numeric:tabular-nums}
+  th{background:var(--bg);text-align:center}
+  td:first-child,th:first-child{text-align:left;font-weight:600}
+  .note{color:var(--muted);font-size:13px}
+  .warn{color:var(--warn);font-size:13px}
+  .hidden{display:none}
+  footer{max-width:1080px;margin:0 auto;padding:8px 16px 36px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>问卷数据统计小工具 <span class="tag">Survey Stats</span></h1>
+  <p class="sub">粘贴或上传问卷星 / Excel 导出的 CSV，自动算频数、百分比、量表均值、交叉表和卡方检验。</p>
+  <span class="privacy">🔒 纯本地处理：数据只在你的浏览器里计算，不上传任何服务器</span>
+</header>
+<main>
+  <section class="card">
+    <h2>1. 导入数据</h2>
+    <textarea id="csvInput" placeholder="把 CSV 内容粘贴到这里（第一行是表头）……&#10;例如：年级,性别,城乡,每周锻炼次数&#10;初一,男,县城,3-4次"></textarea>
+    <div class="row">
+      <button class="primary" id="btnAnalyze">开始统计</button>
+      <button id="btnSample">载入示例数据（虚构）</button>
+      <label class="meta">或上传 CSV 文件：<input type="file" id="fileInput" accept=".csv,text/csv,text/plain"></label>
+    </div>
+    <p class="meta" id="dataMeta"></p>
+  </section>
+
+  <section class="card hidden" id="resultCard">
+    <h2>2. 每题统计</h2>
+    <div class="grid" id="columnsGrid"></div>
+  </section>
+
+  <section class="card hidden" id="crossCard">
+    <h2>3. 交叉分析（两题关联）</h2>
+    <div class="row" style="margin-top:0">
+      <select id="crossA"></select>
+      <span class="meta">×</span>
+      <select id="crossB"></select>
+      <button class="primary" id="btnCross">做交叉表</button>
+    </div>
+    <div id="crossResult" style="margin-top:14px"></div>
+  </section>
+
+  <section class="card hidden" id="exportCard">
+    <h2>4. 导出结果（贴进论文）</h2>
+    <div class="row" style="margin-top:0">
+      <button id="btnExportCsv">导出统计 CSV</button>
+      <button id="btnExportMd">导出 Markdown 表格</button>
+      <button id="btnCopyMd">复制 Markdown</button>
+    </div>
+    <p class="note">Markdown 表格可以直接粘贴到支持 Markdown 的编辑器；写 Word 论文时建议用 CSV 用 Excel 打开再复制排版。</p>
+  </section>
+</main>
+<footer>
+  Survey Stats · 开源小工具（MIT）· 零依赖、离线可用 · 卡方检验 p 值由正则化不完全伽马函数计算（见 README 方法说明）。
+</footer>
+<script>
+"use strict";
+/*CORE_START*/
+/* ===== 核心统计逻辑（纯函数，可在 Node 中测试） ===== */
+
+// 解析 CSV 文本：处理 BOM、引号内逗号/换行、双引号转义、CRLF、空行。
+function parseCSV(text) {
+  if (typeof text !== "string") return { headers: [], rows: [] };
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1); // 去 BOM
+  var records = [], record = [], field = "", inQuotes = false, i, c;
+  for (i = 0; i < text.length; i++) {
+    c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += c;
+    } else if (c === '"') {
+      inQuotes = true;
+    } else if (c === ",") {
+      record.push(field); field = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      record.push(field); field = "";
+      records.push(record); record = [];
+    } else field += c;
+  }
+  if (field !== "" || record.length > 0) { record.push(field); records.push(record); }
+  // 去掉整行皆空的行
+  records = records.filter(function (r) {
+    return r.some(function (v) { return String(v).trim() !== ""; });
+  });
+  if (records.length === 0) return { headers: [], rows: [] };
+  var headers = records[0].map(function (h, idx) {
+    var name = String(h).trim();
+    return name === "" ? "第" + (idx + 1) + "列" : name;
+  });
+  var rows = records.slice(1).map(function (r) {
+    var out = [];
+    for (var j = 0; j < headers.length; j++) out.push(r[j] === undefined ? "" : String(r[j]).trim());
+    return out;
+  });
+  return { headers: headers, rows: rows };
+}
+
+var MULTI_SEP = /[;；、]/;
+
+// 判断一列类型：scale(量表数字) / multi(多选) / single(单选) / text(文本)
+function detectType(values) {
+  var nonEmpty = values.filter(function (v) { return String(v).trim() !== ""; });
+  if (nonEmpty.length === 0) return "text";
+  var numeric = nonEmpty.filter(function (v) { return v !== "" && isFinite(Number(v)); }).length;
+  if (numeric / nonEmpty.length >= 0.8) return "scale";
+  var multi = nonEmpty.filter(function (v) { return MULTI_SEP.test(v); }).length;
+  if (multi / nonEmpty.length >= 0.3) return "multi";
+  var uniq = {};
+  nonEmpty.forEach(function (v) { uniq[v] = 1; });
+  var uniqCount = Object.keys(uniq).length;
+  if (uniqCount <= 20 && uniqCount / nonEmpty.length <= 0.5) return "single";
+  if (uniqCount <= 10) return "single";
+  return "text";
+}
+
+// 频数统计。multi=true 时按 ;；、 拆分多选，百分比以作答人数为分母。
+function frequencies(values, multi) {
+  var counts = {}, answered = 0, totalSelections = 0;
+  values.forEach(function (v) {
+    var s = String(v).trim();
+    if (s === "") return;
+    answered++;
+    var parts = multi ? s.split(MULTI_SEP).map(function (p) { return p.trim(); }).filter(Boolean) : [s];
+    parts.forEach(function (p) { counts[p] = (counts[p] || 0) + 1; totalSelections++; });
+  });
+  var items = Object.keys(counts).map(function (k) {
+    return { label: k, count: counts[k],
+             percent: answered ? counts[k] / answered * 100 : 0 };
+  }).sort(function (a, b) { return b.count - a.count || (a.label < b.label ? -1 : 1); });
+  return { items: items, answered: answered, missing: values.length - answered,
+           totalSelections: totalSelections };
+}
+
+// 量表/数字统计：均值、样本标准差(n-1)、中位数、最小/最大值
+function numericStats(values) {
+  var nums = values.map(function (v) { return Number(v); })
+                   .filter(function (v, i) { return String(values[i]).trim() !== "" && isFinite(v); })
+                   .sort(function (a, b) { return a - b; });
+  var n = nums.length;
+  if (n === 0) return { n: 0, mean: NaN, sd: NaN, median: NaN, min: NaN, max: NaN };
+  var sum = nums.reduce(function (a, b) { return a + b; }, 0);
+  var mean = sum / n;
+  var sd = NaN;
+  if (n > 1) {
+    var ss = nums.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0);
+    sd = Math.sqrt(ss / (n - 1));
+  }
+  var median = n % 2 ? nums[(n - 1) / 2] : (nums[n / 2 - 1] + nums[n / 2]) / 2;
+  return { n: n, mean: mean, sd: sd, median: median, min: nums[0], max: nums[n - 1] };
+}
+
+// 交叉表：返回行/列标签、计数矩阵、行百分比、列百分比
+function crossTab(aValues, bValues) {
+  var rowLabels = [], colLabels = [], rIdx = {}, cIdx = {}, pairs = [];
+  for (var i = 0; i < aValues.length; i++) {
+    var a = String(aValues[i]).trim(), b = String(bValues[i]).trim();
+    if (a === "" || b === "") continue;
+    if (!(a in rIdx)) { rIdx[a] = rowLabels.length; rowLabels.push(a); }
+    if (!(b in cIdx)) { cIdx[b] = colLabels.length; colLabels.push(b); }
+    pairs.push([rIdx[a], cIdx[b]]);
+  }
+  var table = rowLabels.map(function () { return colLabels.map(function () { return 0; }); });
+  pairs.forEach(function (p) { table[p[0]][p[1]]++; });
+  var rowTotals = table.map(function (r) { return r.reduce(function (x, y) { return x + y; }, 0); });
+  var colTotals = colLabels.map(function (_, j) {
+    return table.reduce(function (x, r) { return x + r[j]; }, 0);
+  });
+  var total = rowTotals.reduce(function (x, y) { return x + y; }, 0);
+  var rowPct = table.map(function (r, i2) {
+    return r.map(function (v) { return rowTotals[i2] ? v / rowTotals[i2] * 100 : 0; });
+  });
+  var colPct = table.map(function (r) {
+    return r.map(function (v, j) { return colTotals[j] ? v / colTotals[j] * 100 : 0; });
+  });
+  return { rowLabels: rowLabels, colLabels: colLabels, table: table,
+           rowTotals: rowTotals, colTotals: colTotals, total: total,
+           rowPct: rowPct, colPct: colPct };
+}
+
+// ln Gamma（Lanczos 近似）
+function lnGamma(z) {
+  var cof = [76.18009172947146, -86.50532032941677, 24.01409824083091,
+             -1.231739572450155, 0.001208650973866179, -0.000005395239384953];
+  var x = z, y = z, tmp = z + 5.5, ser = 1.000000000190015, j;
+  tmp -= (z + 0.5) * Math.log(tmp);
+  for (j = 0; j < 6; j++) { y++; ser += cof[j] / y; }
+  return -tmp + Math.log(2.5066282746310005 * ser / x);
+}
+
+// 正则化上不完全伽马函数 Q(a,x) = Γ(a,x)/Γ(a)，级数/连分式（Numerical Recipes）
+function gammaQ(a, x) {
+  if (x < 0 || a <= 0) return NaN;
+  if (x === 0) return 1;
+  var gln = lnGamma(a), i, sum, del, ap;
+  if (x < a + 1) { // 级数求 P，再取 1-P
+    ap = a; sum = 1 / a; del = sum;
+    for (i = 0; i < 1000; i++) {
+      ap++; del *= x / ap; sum += del;
+      if (Math.abs(del) < Math.abs(sum) * 1e-14) break;
+    }
+    return 1 - sum * Math.exp(-x + a * Math.log(x) - gln);
+  }
+  // 连分式求 Q
+  var tiny = 1e-300, b = x + 1 - a, c = 1 / tiny, d = 1 / b, h = d, an;
+  for (i = 1; i < 1000; i++) {
+    an = -i * (i - a);
+    b += 2;
+    d = an * d + b; if (Math.abs(d) < tiny) d = tiny;
+    c = b + an / c; if (Math.abs(c) < tiny) c = tiny;
+    d = 1 / d; del = d * c; h *= del;
+    if (Math.abs(del - 1) < 1e-14) break;
+  }
+  return Math.exp(-x + a * Math.log(x) - gln) * h;
+}
+
+// 卡方独立性检验：输入计数矩阵，输出 χ²、自由度、p 值、最小期望频数
+function chiSquare(table) {
+  var r = table.length, c = r ? table[0].length : 0;
+  if (r < 2 || c < 2) return { chi2: NaN, df: 0, p: NaN, minExpected: NaN, n: 0 };
+  var rowT = table.map(function (row) { return row.reduce(function (x, y) { return x + y; }, 0); });
+  var colT = [], j, i;
+  for (j = 0; j < c; j++) colT.push(table.reduce(function (x, row) { return x + row[j]; }, 0));
+  var n = rowT.reduce(function (x, y) { return x + y; }, 0);
+  if (n === 0) return { chi2: NaN, df: 0, p: NaN, minExpected: NaN, n: 0 };
+  var chi2 = 0, minE = Infinity;
+  for (i = 0; i < r; i++) for (j = 0; j < c; j++) {
+    var e = rowT[i] * colT[j] / n;
+    if (e < minE) minE = e;
+    if (e > 0) chi2 += (table[i][j] - e) * (table[i][j] - e) / e;
+  }
+  var df = (r - 1) * (c - 1);
+  return { chi2: chi2, df: df, p: gammaQ(df / 2, chi2 / 2), minExpected: minE, n: n };
+}
+
+// 分析全部列
+function analyzeColumns(headers, rows) {
+  return headers.map(function (h, j) {
+    var values = rows.map(function (r) { return r[j]; });
+    var type = detectType(values);
+    var col = { name: h, type: type, values: values };
+    if (type === "scale") col.stats = numericStats(values);
+    if (type === "single" || type === "multi") col.freq = frequencies(values, type === "multi");
+    if (type === "text") {
+      col.answered = values.filter(function (v) { return String(v).trim() !== ""; }).length;
+      var uniq = {}; values.forEach(function (v) { if (String(v).trim()) uniq[v] = 1; });
+      col.uniqueCount = Object.keys(uniq).length;
+    }
+    return col;
+  });
+}
+
+function fmt(x, digits) {
+  if (x === null || x === undefined || !isFinite(x)) return "—";
+  return Number(x).toFixed(digits === undefined ? 2 : digits);
+}
+
+var TYPE_NAMES = { single: "单选", multi: "多选", scale: "量表/数字", text: "文本" };
+
+// 导出：统计结果 CSV
+function buildSummaryCSV(columns) {
+  var lines = ["题目,类型,选项/指标,频数,百分比(%)"];
+  columns.forEach(function (col) {
+    if (col.freq) col.freq.items.forEach(function (it) {
+      lines.push([csvCell(col.name), TYPE_NAMES[col.type], csvCell(it.label),
+                  it.count, fmt(it.percent, 1)].join(","));
+    });
+    else if (col.stats) {
+      [["有效样本n", col.stats.n, ""], ["均值", fmt(col.stats.mean), ""],
+       ["标准差", fmt(col.stats.sd), ""], ["中位数", fmt(col.stats.median), ""]]
+        .forEach(function (r) {
+          lines.push([csvCell(col.name), TYPE_NAMES[col.type], r[0], r[1], r[2]].join(","));
+        });
+    } else {
+      lines.push([csvCell(col.name), TYPE_NAMES[col.type], "有效作答", col.answered || 0, ""].join(","));
+    }
+  });
+  return "\uFEFF" + lines.join("\r\n"); // BOM 让 Excel 正确识别中文
+}
+function csvCell(s) {
+  s = String(s);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+// 导出：Markdown 表格
+function buildSummaryMarkdown(columns) {
+  var out = [];
+  columns.forEach(function (col) {
+    out.push("### " + col.name + "（" + TYPE_NAMES[col.type] + "）", "");
+    if (col.freq) {
+      out.push("| 选项 | 频数 | 百分比 |", "| --- | ---: | ---: |");
+      col.freq.items.forEach(function (it) {
+        out.push("| " + it.label + " | " + it.count + " | " + fmt(it.percent, 1) + "% |");
+      });
+      out.push("| 合计（作答人数） | " + col.freq.answered + " | 100.0% |", "");
+    } else if (col.stats) {
+      out.push("| n | 均值 | 标准差 | 中位数 | 最小值 | 最大值 |",
+               "| ---: | ---: | ---: | ---: | ---: | ---: |",
+               "| " + col.stats.n + " | " + fmt(col.stats.mean) + " | " + fmt(col.stats.sd) +
+               " | " + fmt(col.stats.median) + " | " + fmt(col.stats.min) + " | " +
+               fmt(col.stats.max) + " |", "");
+    } else {
+      out.push("有效作答 " + (col.answered || 0) + " 条，不同文本 " + (col.uniqueCount || 0) + " 种。", "");
+    }
+  });
+  return out.join("\n");
+}
+
+// 示例数据（虚构）：模拟学生体质健康问卷，固定种子保证每次一致
+function generateSampleData() {
+  var seed = 20261213;
+  function rand() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+  function pick(arr, weights) {
+    var total = weights.reduce(function (a, b) { return a + b; }, 0), x = rand() * total;
+    for (var i = 0; i < arr.length; i++) { x -= weights[i]; if (x <= 0) return arr[i]; }
+    return arr[arr.length - 1];
+  }
+  var headers = ["年级", "性别", "城乡", "每周锻炼次数", "每天久坐时长", "早餐习惯",
+                 "家庭支持锻炼", "喜欢的运动项目(多选)", "体质健康自评分(1-5)"];
+  var rows = [];
+  for (var i = 0; i < 120; i++) {
+    var urban = pick(["县城", "乡镇"], [55, 45]);
+    var grade = pick(["初一", "初二", "初三", "高一", "高二", "高三"], [18, 18, 16, 18, 16, 14]);
+    var senior = grade.indexOf("高") === 0;
+    var exercise = senior
+      ? pick(["0次", "1-2次", "3-4次", "5次及以上"], [22, 45, 25, 8])
+      : pick(["0次", "1-2次", "3-4次", "5次及以上"], [10, 38, 36, 16]);
+    var sports = [];
+    ["跑步", "篮球", "足球", "羽毛球", "跳绳", "乒乓球"].forEach(function (s) {
+      if (rand() < 0.32) sports.push(s);
+    });
+    if (sports.length === 0) sports.push("跑步");
+    var scoreBase = exercise === "5次及以上" ? 4.4 : exercise === "3-4次" ? 4.0 :
+                    exercise === "1-2次" ? 3.5 : 2.9;
+    var score = Math.max(1, Math.min(5, Math.round(scoreBase + (rand() - 0.5) * 1.6)));
+    rows.push([
+      grade,
+      pick(["男", "女"], [52, 48]),
+      urban,
+      exercise,
+      senior ? pick(["<4小时", "4-6小时", "6-8小时", ">8小时"], [8, 34, 40, 18])
+             : pick(["<4小时", "4-6小时", "6-8小时", ">8小时"], [20, 42, 28, 10]),
+      pick(["每天吃", "经常吃", "偶尔吃", "几乎不吃"], [58, 26, 12, 4]),
+      urban === "县城" ? pick(["非常支持", "比较支持", "一般", "不支持"], [34, 40, 20, 6])
+                       : pick(["非常支持", "比较支持", "一般", "不支持"], [22, 38, 30, 10]),
+      sports.join(";"),
+      String(score)
+    ]);
+  }
+  return { headers: headers, rows: rows };
+}
+
+function sampleCSVText() {
+  var d = generateSampleData();
+  var lines = [d.headers.map(csvCell).join(",")];
+  d.rows.forEach(function (r) { lines.push(r.map(csvCell).join(",")); });
+  return lines.join("\n");
+}
+
+var SurveyStats = { parseCSV: parseCSV, detectType: detectType, frequencies: frequencies,
+  numericStats: numericStats, crossTab: crossTab, chiSquare: chiSquare, gammaQ: gammaQ,
+  analyzeColumns: analyzeColumns, buildSummaryCSV: buildSummaryCSV,
+  buildSummaryMarkdown: buildSummaryMarkdown, generateSampleData: generateSampleData,
+  sampleCSVText: sampleCSVText, fmt: fmt, TYPE_NAMES: TYPE_NAMES };
+if (typeof module !== "undefined" && module.exports) module.exports = SurveyStats;
+if (typeof window !== "undefined") window.SurveyStats = SurveyStats;
+/*CORE_END*/
+</script>
+<script>
+"use strict";
+/* ===== 界面逻辑 ===== */
+var S = window.SurveyStats;
+var current = null; // {headers, rows, columns}
+
+function $(id) { return document.getElementById(id); }
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+
+function analyze(text, sourceLabel) {
+  var data = S.parseCSV(text);
+  if (data.headers.length === 0 || data.rows.length === 0) {
+    $("dataMeta").textContent = "没有读到有效数据：请确认第一行是表头、后面至少有一行数据。";
+    return;
+  }
+  current = { headers: data.headers, rows: data.rows,
+              columns: S.analyzeColumns(data.headers, data.rows) };
+  $("dataMeta").textContent = sourceLabel + "：共 " + data.rows.length + " 行数据、" +
+    data.headers.length + " 列（题目）。";
+  renderColumns();
+  renderCrossSelectors();
+  $("resultCard").classList.remove("hidden");
+  $("crossCard").classList.remove("hidden");
+  $("exportCard").classList.remove("hidden");
+}
+
+function renderColumns() {
+  $("columnsGrid").innerHTML = current.columns.map(function (col) {
+    var html = '<div class="card" style="margin:0"><h3>' + esc(col.name) +
+      ' <span class="tag">' + S.TYPE_NAMES[col.type] + "</span></h3>";
+    if (col.freq) {
+      var maxPct = Math.max.apply(null, col.freq.items.map(function (i) { return i.percent; }).concat([1]));
+      html += col.freq.items.map(function (it) {
+        return '<div class="bar-row"><span class="bar-label" title="' + esc(it.label) + '">' +
+          esc(it.label) + '</span><span class="bar-track"><span class="bar-fill" style="width:' +
+          (it.percent / maxPct * 100).toFixed(1) + '%"></span></span><span class="bar-num">' +
+          it.count + " 人 · " + S.fmt(it.percent, 1) + "%</span></div>";
+      }).join("");
+      html += '<p class="note">作答 ' + col.freq.answered + " 人" +
+        (col.freq.missing ? "，缺失 " + col.freq.missing + " 人" : "") +
+        (col.type === "multi" ? "；多选题百分比以作答人数为分母，合计可超过 100%" : "") + "。</p>";
+    } else if (col.stats) {
+      var st = col.stats;
+      html += '<div class="stats"><span>n = <b>' + st.n + '</b></span><span>均值 <b>' +
+        S.fmt(st.mean) + '</b></span><span>标准差 <b>' + S.fmt(st.sd) +
+        '</b></span><span>中位数 <b>' + S.fmt(st.median) + '</b></span><span>范围 <b>' +
+        S.fmt(st.min) + " ~ " + S.fmt(st.max) + "</b></span></div>";
+      var dist = S.frequencies(col.values, false);
+      var maxC = Math.max.apply(null, dist.items.map(function (i) { return i.count; }).concat([1]));
+      html += dist.items.slice().sort(function (a, b) { return Number(a.label) - Number(b.label); })
+        .map(function (it) {
+          return '<div class="bar-row"><span class="bar-label">' + esc(it.label) +
+            '</span><span class="bar-track"><span class="bar-fill" style="width:' +
+            (it.count / maxC * 100).toFixed(1) + '%"></span></span><span class="bar-num">' +
+            it.count + " 人 · " + S.fmt(it.percent, 1) + "%</span></div>";
+        }).join("");
+    } else {
+      html += '<p class="note">文本题：有效作答 ' + col.answered + " 条，不同文本 " +
+        col.uniqueCount + " 种（不做频数统计，建议人工归类编码后再分析）。</p>";
+    }
+    return html + "</div>";
+  }).join("");
+}
+
+function renderCrossSelectors() {
+  var opts = current.columns.map(function (col, i) {
+    return '<option value="' + i + '">' + esc(col.name) + "（" + S.TYPE_NAMES[col.type] + "）</option>";
+  }).join("");
+  $("crossA").innerHTML = opts;
+  $("crossB").innerHTML = opts;
+  if (current.columns.length > 1) $("crossB").selectedIndex = 1;
+  $("crossResult").innerHTML = "";
+}
+
+function renderCross() {
+  if (!current) return;
+  var a = current.columns[Number($("crossA").value)];
+  var b = current.columns[Number($("crossB").value)];
+  if (a === b) { $("crossResult").innerHTML = '<p class="warn">请选择两道不同的题。</p>'; return; }
+  if (a.type === "multi" || b.type === "multi" || a.type === "text" || b.type === "text") {
+    $("crossResult").innerHTML = '<p class="warn">交叉分析适合单选题/量表题；多选和文本题请先拆分或编码。</p>';
+    return;
+  }
+  var ct = S.crossTab(a.values, b.values);
+  var chi = S.chiSquare(ct.table);
+  var html = '<div class="table-wrap"><table><tr><th>' + esc(a.name) + " \\ " + esc(b.name) + "</th>" +
+    ct.colLabels.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "<th>合计</th></tr>";
+  ct.rowLabels.forEach(function (r, i) {
+    html += "<tr><td>" + esc(r) + "</td>" + ct.table[i].map(function (v, j) {
+      return "<td>" + v + "（行 " + S.fmt(ct.rowPct[i][j], 1) + "%）</td>";
+    }).join("") + "<td>" + ct.rowTotals[i] + "</td></tr>";
+  });
+  html += "<tr><td>合计</td>" + ct.colTotals.map(function (v) { return "<td>" + v + "</td>"; }).join("") +
+    "<td>" + ct.total + "</td></tr></table></div>";
+  if (isFinite(chi.chi2)) {
+    var sig = chi.p < 0.001 ? "p < 0.001" : "p = " + S.fmt(chi.p, 3);
+    html += '<p style="margin-top:12px">卡方检验：χ² = <b>' + S.fmt(chi.chi2, 3) + "</b>，自由度 df = " +
+      chi.df + "，" + sig + "（n = " + chi.n + "）。" +
+      (chi.p < 0.05 ? "两题之间存在统计学显著关联（p &lt; 0.05）。"
+                    : "未发现统计学显著关联（p ≥ 0.05）。") + "</p>";
+    if (chi.minExpected < 5) {
+      html += '<p class="warn">注意：最小期望频数为 ' + S.fmt(chi.minExpected, 2) +
+        "（&lt; 5），卡方近似可能不准确，建议合并类别或改用 Fisher 精确检验，并在论文中说明。</p>";
+    }
+  }
+  $("crossResult").innerHTML = html;
+}
+
+function download(filename, text, mime) {
+  var blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+
+$("btnAnalyze").addEventListener("click", function () {
+  analyze($("csvInput").value, "粘贴数据");
+});
+$("btnSample").addEventListener("click", function () {
+  $("csvInput").value = S.sampleCSVText();
+  analyze($("csvInput").value, "示例数据（120 行虚构数据，非真实调查）");
+});
+$("fileInput").addEventListener("change", function (e) {
+  var file = e.target.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    $("csvInput").value = String(reader.result);
+    analyze($("csvInput").value, "文件 " + file.name);
+  };
+  reader.readAsText(file, "UTF-8");
+});
+$("btnCross").addEventListener("click", renderCross);
+$("btnExportCsv").addEventListener("click", function () {
+  if (current) download("survey-stats.csv", S.buildSummaryCSV(current.columns), "text/csv;charset=utf-8");
+});
+$("btnExportMd").addEventListener("click", function () {
+  if (current) download("survey-stats.md", S.buildSummaryMarkdown(current.columns), "text/markdown;charset=utf-8");
+});
+$("btnCopyMd").addEventListener("click", function () {
+  if (!current) return;
+  var md = S.buildSummaryMarkdown(current.columns);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(md).then(function () {
+      $("btnCopyMd").textContent = "已复制 ✓";
+      setTimeout(function () { $("btnCopyMd").textContent = "复制 Markdown"; }, 1600);
+    });
+  } else {
+    download("survey-stats.md", md, "text/markdown;charset=utf-8");
+  }
+});
+</script>
+</body>
+</html>
